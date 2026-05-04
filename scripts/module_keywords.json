@@ -1,0 +1,40 @@
+{
+  "auth": [
+    "login", "logout", "signin", "signup", "register", "password", "token",
+    "jwt", "oauth", "session", "cookie", "authentication", "authorization",
+    "permission", "access", "role", "sso", "mfa", "2fa", "otp", "credential",
+    "account", "user auth", "refresh token", "bearer"
+  ],
+  "payment": [
+    "stripe", "checkout", "invoice", "billing", "charge", "refund", "payment",
+    "subscription", "plan", "pricing", "card", "transaction", "order", "purchase",
+    "wallet", "paypal", "webhook payment", "recurring", "coupon", "discount"
+  ],
+  "api": [
+    "endpoint", "rest", "graphql", "request", "response", "status code",
+    "http", "cors", "rate limit", "timeout", "api key", "swagger", "openapi",
+    "webhook", "integration", "json", "serialization", "deserialization",
+    "route", "middleware", "handler", "controller"
+  ],
+  "database": [
+    "query", "migration", "index", "postgres", "mysql", "mongodb", "redis",
+    "sql", "table", "column", "row", "foreign key", "constraint", "deadlock",
+    "connection pool", "orm", "schema", "seed", "transaction rollback",
+    "database error", "slow query", "n+1", "sequelize", "prisma", "typeorm"
+  ],
+  "frontend": [
+    "ui", "button", "form", "css", "style", "layout", "responsive", "mobile",
+    "page", "screen", "component", "react", "vue", "angular", "render",
+    "dom", "html", "javascript", "typescript", "browser", "safari", "chrome",
+    "firefox", "display", "alignment", "color", "font", "animation", "modal",
+    "dropdown", "loading", "spinner", "dashboard", "chart", "table ui"
+  ],
+  "infra": [
+    "docker", "kubernetes", "k8s", "deploy", "deployment", "ci", "cd",
+    "pipeline", "server", "nginx", "load balancer", "ssl", "tls", "cert",
+    "dns", "aws", "gcp", "azure", "terraform", "helm", "pod", "container",
+    "memory", "cpu", "disk", "storage", "crash", "restart", "health check",
+    "monitoring", "logging", "metric", "alert", "uptime", "downtime"
+  ],
+  "unknown": []
+}

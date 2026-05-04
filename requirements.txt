@@ -1,0 +1,6 @@
+# scikit-learn and numpy are installed via apk in Dockerfile (pre-compiled musl wheels).
+# Pinning them here causes build failures on Alpine because pip tries to compile from
+# source and needs numpy==2.0.0rc1 which does not exist on PyPI.
+#
+# Only pip-managed dependency (pure Python, no compilation):
+requests==2.32.3

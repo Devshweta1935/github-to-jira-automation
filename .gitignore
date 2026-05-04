@@ -1,0 +1,9 @@
+.env
+__pycache__/
+*.pyc
+n8n_data/
+/tmp/
+*.pdf
+.venv
+venv
+.env

@@ -1,0 +1,46 @@
+{
+  "task-runners": [
+    {
+      "runner-type": "javascript",
+      "workdir": "/home/runner",
+      "command": "/usr/local/bin/node",
+      "args": [
+        "--disallow-code-generation-from-strings",
+        "--disable-proto=delete",
+        "/opt/runners/task-runner-javascript/dist/start.js"
+      ],
+      "health-check-server-port": "5681",
+      "allowed-env": [
+        "PATH", "GENERIC_TIMEZONE", "NODE_OPTIONS", "NODE_PATH",
+        "N8N_RUNNERS_AUTO_SHUTDOWN_TIMEOUT", "N8N_RUNNERS_TASK_TIMEOUT",
+        "N8N_RUNNERS_MAX_CONCURRENCY", "HOME"
+      ],
+      "env-overrides": {
+        "N8N_RUNNERS_HEALTH_CHECK_SERVER_HOST": "0.0.0.0"
+      }
+    },
+
+    {
+      "runner-type": "python",
+      "workdir": "/home/runner",
+      "command": "/opt/runners/task-runner-python/.venv/bin/python",
+      "args": ["-I", "-B", "-X", "disable_remote_debug", "-m", "src.main"],
+      "health-check-server-port": "5682",
+      "allowed-env": [
+        "PATH", "N8N_RUNNERS_AUTO_SHUTDOWN_TIMEOUT",
+        "N8N_RUNNERS_TASK_TIMEOUT", "N8N_RUNNERS_MAX_CONCURRENCY",
+        "GITHUB_TOKEN", "DUPLICATE_THRESHOLD",
+        "DEV_AUTH_JIRA_ID", "DEV_PAYMENT_JIRA_ID", "DEV_API_JIRA_ID",
+        "DEV_DB_JIRA_ID", "DEV_FRONTEND_JIRA_ID", "DEV_INFRA_JIRA_ID",
+        "DEV_DEFAULT_JIRA_ID", "DEV_AUTH_SLACK", "DEV_PAYMENT_SLACK",
+        "DEV_API_SLACK", "DEV_DB_SLACK", "DEV_FRONTEND_SLACK",
+        "DEV_INFRA_SLACK", "DEV_DEFAULT_SLACK"
+      ],
+      "env-overrides": {
+        "N8N_RUNNERS_STDLIB_ALLOW": "json,math,os,re,urllib,urllib.request,urllib.parse",
+        "N8N_RUNNERS_EXTERNAL_ALLOW": "requests",
+        "PYTHONPATH": "/opt/runners/task-runner-python"
+      }
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+# Extend the official runners image to add the 'requests' Python package.
+# Version must match n8nio/n8n version (currently 2.13.3).
+FROM n8nio/runners:2.13.3
+USER root
+RUN cd /opt/runners/task-runner-python && uv pip install requests
+COPY n8n-task-runners.json /etc/n8n-task-runners.json
+USER runner

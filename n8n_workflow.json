@@ -1,0 +1,393 @@
+{
+  "name": "AI Bug Triage System",
+  "nodes": [
+
+    {
+      "id": "node-001",
+      "name": "GitHub Issue Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "webhookId": "github-bug-triage",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "github-issue",
+        "responseMode": "onReceived",
+        "options": {}
+      }
+    },
+
+    {
+      "id": "node-002",
+      "name": "Extract Issue Fields",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300],
+      "parameters": {
+        "language": "python",
+        "pythonCode": "body  = _items[0]['json'].get('body', {})\nissue = body.get('issue', {})\nlabels = ', '.join(l.get('name', '') for l in (issue.get('labels') or []))\n\nreturn [{\n    'json': {\n        'issue_number':   issue.get('number'),\n        'issue_title':    issue.get('title', ''),\n        'issue_body':     issue.get('body', ''),\n        'issue_url':      issue.get('html_url', ''),\n        'labels':         labels,\n        'reporter':       (issue.get('user') or {}).get('login', ''),\n        'repo_full_name': (body.get('repository') or {}).get('full_name', ''),\n        'event_action':   body.get('action', ''),\n        'created_at':     issue.get('created_at', '')\n    }\n}]\n"
+      }
+    },
+
+    {
+      "id": "node-team-members",
+      "name": "Team Members",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [570, 300],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// -----------------------------------------------------------------------\n// TEAM MEMBERS — edit this node whenever your team changes.\n//\n// jira_id  : Jira account ID for the user.\n//            Cloud: found in Jira → Profile URL, looks like '5b10ac8d82e...'\n//            Server: usually the username, e.g. 'alice'\n// slack_id : Slack member ID — right-click a user in Slack → 'Copy member ID'\n//            Looks like 'U012AB3CD'\n// -----------------------------------------------------------------------\nreturn [{\n  json: {\n    ...$input.first().json,\n    team_members: [\n      { name: \"Alice Smith\",  role: \"developer\",       modules: [\"auth\", \"frontend\"],  jira_id: \"\", slack_id: \"\" },\n      { name: \"Bob Johnson\",  role: \"developer\",       modules: [\"payment\", \"api\"],    jira_id: \"\", slack_id: \"\" },\n      { name: \"Carol White\",  role: \"developer\",       modules: [\"database\", \"infra\"], jira_id: \"\", slack_id: \"\" },\n      { name: \"David Lee\",    role: \"project_manager\", modules: [],                    jira_id: \"\", slack_id: \"\" }\n    ]\n  }\n}];\n"
+      }
+    },
+
+    {
+      "id": "node-003",
+      "name": "Bug Analysis LLM Chain",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.4,
+      "position": [680, 300],
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ 'You are a senior software engineer performing bug triage. Analyze the following GitHub issue and respond ONLY with a valid JSON object — no markdown, no explanation, no preamble.\\n\\nRequired JSON format:\\n{\\n  \"severity\": \"critical|high|medium|low\",\\n  \"severity_reason\": \"one sentence explanation\",\\n  \"module\": \"auth|payment|api|database|frontend|infra\",\\n  \"module_reason\": \"one sentence explanation\",\\n  \"impact_score\": <integer 1-10>,\\n  \"bug_type\": \"crash|performance|security|data-loss|ui|logic|other\",\\n  \"affected_users\": \"all|many|some|few\",\\n  \"reproducible\": true,\\n  \"slack_message\": \"descriptive one-line Slack alert (60-120 chars) stating what broke, where, and who is affected — e.g. Signup page crashes on form submit — all new users blocked from accessing the platform\",\\n  \"assigned_developer\": \"<full name of most relevant developer from team>\",\\n  \"assigned_pm\": \"<full name of project manager from team>\"\\n}\\n\\nTeam:\\n' + JSON.stringify($json.team_members) + '\\n\\nRules:\\n- assigned_pm must always be the team member with role=project_manager\\n- assigned_developer: pick the developer whose modules best match the bug module\\n- For module, pick from: auth (login/authentication/session/password), payment (billing/checkout/transaction/stripe), api (REST/GraphQL/endpoint/integration), database (DB/query/migration/data), frontend (UI/CSS/React/browser/rendering), infra (server/deploy/docker/cloud/devops)\\n\\nGitHub Issue Title: ' + ($json.issue_title || '') + '\\nLabels: ' + ($json.labels || '') + '\\nDescription:\\n' + ($json.issue_body || '') }}"
+      }
+    },
+
+    {
+      "id": "node-llm-anthropic",
+      "name": "Anthropic Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.2,
+      "position": [560, 520],
+      "parameters": {
+        "model": "claude-sonnet-4-6",
+        "options": { "maxTokens": 1024, "temperature": 0.1 }
+      },
+      "credentials": {
+        "anthropicApi": { "id": "anthropic-cred", "name": "Anthropic account" }
+      }
+    },
+
+    {
+      "id": "node-llm-groq",
+      "name": "Groq Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [760, 520],
+      "notes": "To switch: disconnect Anthropic, connect this. Models: llama-3.3-70b-versatile, mixtral-8x7b-32768",
+      "parameters": {
+        "model": "llama-3.3-70b-versatile",
+        "options": { "maxTokens": 1024, "temperature": 0.1 }
+      },
+      "credentials": {
+        "groqApi": { "id": "groq-cred", "name": "Groq account" }
+      }
+    },
+
+    {
+      "id": "node-llm-bedrock",
+      "name": "AWS Bedrock Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAwsBedrock",
+      "typeVersion": 1,
+      "position": [960, 520],
+      "notes": "To switch: disconnect Anthropic, connect this. Models: anthropic.claude-3-5-sonnet-20241022-v2:0",
+      "parameters": {
+        "model": "anthropic.claude-3-5-sonnet-20241022-v2:0",
+        "region": "us-east-1"
+      },
+      "credentials": {
+        "aws": { "id": "aws-cred", "name": "AWS account" }
+      }
+    },
+
+    {
+      "id": "node-003-merge",
+      "name": "Merge LLM + Issue Data",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2.1,
+      "position": [900, 300],
+      "parameters": { "mode": "append" }
+    },
+
+    {
+      "id": "node-004",
+      "name": "Parse AI Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 300],
+      "parameters": {
+        "language": "python",
+        "pythonCode": "import json, re\n\n# Merge node in append mode — detect which item is LLM output vs issue fields\nitem0 = _items[0]['json']\nitem1 = _items[1]['json'] if len(_items) > 1 else {}\nif 'text' in item0:\n    llm_item, issue_item = item0, item1\nelse:\n    llm_item, issue_item = item1, item0\n\nraw = llm_item.get('text', '') or llm_item.get('response', '')\nraw_text = str(raw) if not isinstance(raw, dict) else (raw.get('text') or raw.get('content') or str(raw))\n\ncleaned = re.sub(r'```json\\s*|```', '', raw_text).strip()\n\ntry:\n    ai = json.loads(cleaned)\nexcept Exception:\n    ai = {\n        'severity': 'medium',\n        'severity_reason': 'Could not parse AI response',\n        'module': 'unknown',\n        'module_reason': 'Could not parse AI response',\n        'impact_score': 5,\n        'bug_type': 'other',\n        'affected_users': 'some',\n        'reproducible': False,\n        'slack_message': 'Bug reported — manual triage required',\n        'assigned_developer': '',\n        'assigned_pm': ''\n    }\n\nreturn [{\n    'json': {\n        **issue_item,\n        'severity':           ai.get('severity', 'medium'),\n        'severity_reason':    ai.get('severity_reason', ''),\n        'module':             ai.get('module', 'unknown'),\n        'module_reason':      ai.get('module_reason', ''),\n        'impact_score':       ai.get('impact_score', 5),\n        'bug_type':           ai.get('bug_type', 'other'),\n        'affected_users':     ai.get('affected_users', 'some'),\n        'reproducible':       bool(ai.get('reproducible', False)),\n        'slack_message':      ai.get('slack_message', ''),\n        'assigned_developer': ai.get('assigned_developer', ''),\n        'assigned_pm':        ai.get('assigned_pm', ''),\n        'ai_raw':             raw_text\n    }\n}]\n"
+      }
+    },
+
+    {
+      "id": "node-check-jira",
+      "name": "Check Jira Ticket Exists",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [1340, 300],
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ 'Issue title: ' + $json.issue_title + '\\nModule: ' + $json.module + '\\nBug type: ' + $json.bug_type + '\\n\\nUse the search_jira tool to search Jira for open tickets with a similar title. Search using the key words from the issue title. The tool returns up to 10 results.\\n\\nAfter searching, respond ONLY with this JSON — no markdown, no extra text:\\n{\\n  \"jira_ticket_exists\": true or false,\\n  \"existing_jira_key\": \"PROJ-123 or null\",\\n  \"similarity_reason\": \"one sentence explaining why it is or is not a duplicate\"\\n}\\n\\nA ticket is a duplicate only if a Jira summary clearly describes the same underlying bug as the issue title. Minor wording differences are OK — judge by meaning, not exact words. If the tool returns no results, set jira_ticket_exists to false.' }}",
+        "options": {
+          "systemMessage": "You are a bug triage assistant. Your only task is to check whether a GitHub issue duplicates an existing Jira ticket.\n\nSTEP 1 — You MUST call the search_jira tool first. This is mandatory. Do not skip it under any circumstances.\nSTEP 2 — Based on the tool result, respond ONLY with a JSON object in this exact format (no markdown fences, no extra text):\n{\"jira_ticket_exists\": true|false, \"existing_jira_key\": \"KEY-123 or null\", \"similarity_reason\": \"explanation\"}\n\nIf the tool returns a ticket like 'GJA-1: some summary', set existing_jira_key to 'GJA-1'."
+        }
+      }
+    },
+
+    {
+      "id": "node-llm-dup-check",
+      "name": "Anthropic Model (Dup Check)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.2,
+      "position": [1120, 500],
+      "parameters": {
+        "model": "claude-haiku-4-5-20251001",
+        "options": { "maxTokens": 512, "temperature": 0 }
+      },
+      "credentials": {
+        "anthropicApi": { "id": "anthropic-cred", "name": "Anthropic account" }
+      }
+    },
+
+    {
+      "id": "node-jira-search-tool",
+      "name": "Search Jira",
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.1,
+      "position": [1340, 500],
+      "parameters": {
+        "name": "search_jira",
+        "description": "Search Jira for open tickets with a similar title or summary. Pass key words from the bug title as the query. Returns up to 10 matching open tickets with their key and summary.",
+        "language": "javaScript",
+        "jsCode": "try {\n  const query = $input.first().json.query || '';\n  const jiraBase = ($env.JIRA_BASE_URL || '').replace(/\\/$/, '');\n  const jiraEmail = $env.JIRA_EMAIL || '';\n  const jiraToken = $env.JIRA_API_TOKEN || '';\n  const projectKey = $env.JIRA_PROJECT_KEY || '';\n\n  if (!jiraBase || !jiraEmail || !jiraToken) {\n    return 'Error: Jira env vars not configured.';\n  }\n\n  const auth = Buffer.from(jiraEmail + ':' + jiraToken).toString('base64');\n  const safeQuery = (query || '').replace(/'/g, '');\n\n  const jqlParts = [];\n  if (projectKey) jqlParts.push('project = \\'' + projectKey + '\\'');\n  jqlParts.push('summary ~ \\'' + safeQuery + '\\'');\n  jqlParts.push('statusCategory != Done');\n  jqlParts.push('created >= -60d');\n  jqlParts.push('ORDER BY created DESC');\n\n  const jql = encodeURIComponent(jqlParts.join(' AND '));\n\n  const https = require('https');\n  const urlObj = new URL(jiraBase + '/rest/api/3/issue/search?jql=' + jql + '&maxResults=10&fields=key,summary');\n\n  const result = await new Promise(function(resolve, reject) {\n    const opts = {\n      hostname: urlObj.hostname,\n      path: urlObj.pathname + urlObj.search,\n      port: 443,\n      method: 'GET',\n      headers: { 'Authorization': 'Basic ' + auth, 'Accept': 'application/json' }\n    };\n    const req = https.request(opts, function(res) {\n      let body = '';\n      res.on('data', function(chunk) { body += chunk; });\n      res.on('end', function() { resolve({ status: res.statusCode, body: body }); });\n    });\n    req.on('error', reject);\n    req.end();\n  });\n\n  if (result.status < 200 || result.status >= 300) {\n    return 'Jira API error ' + result.status + ': ' + result.body.slice(0, 200);\n  }\n\n  const data = JSON.parse(result.body);\n  if (!data.issues || data.issues.length === 0) {\n    return 'No similar tickets found in Jira.';\n  }\n\n  return data.issues.map(function(ji) {\n    return (ji.key || ji.id || 'UNKNOWN') + ': ' + ((ji.fields && ji.fields.summary) || '');\n  }).join('\\n');\n} catch (e) {\n  return 'Search error: ' + (e.message || String(e));\n}\n"
+      }
+    },
+
+    {
+      "id": "node-parse-dup-result",
+      "name": "Parse Dup Check Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1560, 300],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// Agent output is in $input.first().json.output as a text string.\n// Parse it to extract jira_ticket_exists and existing_jira_key,\n// then merge back with the full triage data from Parse AI Response.\n\nconst agentOutput = $input.first().json;\nconst raw = (agentOutput.output || '').trim();\n\nlet jira_ticket_exists = false;\nlet existing_jira_key = null;\nlet similarity_reason = 'not checked';\n\ntry {\n  // Strip markdown code fences if the model added them despite instructions\n  const cleaned = raw.replace(/^```[a-z]*\\n?/, '').replace(/\\n?```$/, '').trim();\n  const parsed = JSON.parse(cleaned);\n  jira_ticket_exists = parsed.jira_ticket_exists === true;\n  existing_jira_key = (parsed.existing_jira_key && parsed.existing_jira_key !== 'null')\n    ? parsed.existing_jira_key\n    : null;\n  similarity_reason = parsed.similarity_reason || null;\n} catch (e) {\n  // Parse failed — safe to create a new ticket\n  similarity_reason = 'Agent parse error: ' + e.message + ' | raw: ' + raw.slice(0, 150);\n}\n\n// Recover full triage data — agent node only outputs its text response, not the input fields\nconst triageData = $('Parse AI Response').first().json;\nreturn [{ json: { ...triageData, jira_ticket_exists, existing_jira_key, similarity_reason } }];\n"
+      }
+    },
+
+    {
+      "id": "node-skip-jira-dup",
+      "name": "Skip If Ticket Exists",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1780, 300],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "c-jira-exists",
+              "leftValue": "={{ $json.jira_ticket_exists }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+
+    {
+      "id": "node-jira-dup-comment",
+      "name": "Comment on Existing Jira Ticket",
+      "type": "n8n-nodes-base.jira",
+      "typeVersion": 1,
+      "position": [2000, 220],
+      "parameters": {
+        "resource": "issueComment",
+        "operation": "add",
+        "issueKey": "={{ $json.existing_jira_key }}",
+        "comment": "={{ 'Duplicate webhook received for this issue.\\n\\nGitHub: ' + ($json.issue_url || '') + '\\nReporter: ' + ($json.reporter || '') + '\\nReason: ' + ($json.similarity_reason || '') + '\\nTriggered at: ' + new Date().toISOString() }}"
+      },
+      "credentials": {
+        "jiraSoftwareCloudApi": { "id": "jira-cred", "name": "Jira account" }
+      }
+    },
+
+    {
+      "id": "node-006",
+      "name": "Score and Merge Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2000, 380],
+      "parameters": {
+        "language": "python",
+        "pythonCode": "item = _items[0]['json']\n\nseverity_map = {'critical': 4, 'high': 3, 'medium': 2, 'low': 1}\naffected_map = {'all': 4, 'many': 3, 'some': 2, 'few': 1}\n\nseverity_score     = severity_map.get(item.get('severity', 'medium'), 2)\naffected_score     = affected_map.get(item.get('affected_users', 'some'), 2)\nimpact_score       = min(item.get('impact_score', 5), 10)\nreproducible_bonus = 1 if item.get('reproducible') else 0\n\nraw_score      = (severity_score * 1.5) + (affected_score * 1.0) + (impact_score * 0.3) + reproducible_bonus\npriority_score = min(round(raw_score), 10)\n\njira_map = {'critical': 'Highest', 'high': 'High', 'medium': 'Medium', 'low': 'Low'}\n\nreturn [{'json': {\n    **item,\n    'priority_score': priority_score,\n    'jira_priority':  jira_map.get(item.get('severity', 'medium'), 'Medium')\n}}]\n"
+      }
+    },
+
+    {
+      "id": "node-008a",
+      "name": "Create Jira Issue",
+      "type": "n8n-nodes-base.jira",
+      "typeVersion": 1,
+      "position": [2220, 380],
+      "parameters": {
+        "resource": "issue",
+        "operation": "create",
+        "project": { "__rl": true, "value": "10001", "mode": "id" },
+        "summary": "={{ '[BUG-' + $json.severity.toUpperCase() + '] ' + $json.issue_title }}",
+        "issueType": "10003",
+        "additionalFields": {
+          "priority": "={{ {'Highest':'1','High':'2','Medium':'3','Low':'4','Lowest':'5'}[$json.jira_priority] || '3' }}",
+          "description": "={{ 'GitHub: ' + ($json.issue_url || '') + '\\n\\nAssignment:\\nDeveloper: ' + ($json.assigned_developer || 'TBD') + '\\nPM: ' + ($json.assigned_pm || 'TBD') + '\\n\\nSeverity: ' + $json.severity_reason + '\\nModule: ' + $json.module + ' - ' + $json.module_reason + '\\nBug Type: ' + $json.bug_type + '\\nAffected: ' + $json.affected_users + '\\nPriority Score: ' + $json.priority_score + '/10\\n\\nDescription:\\n' + ($json.issue_body || '') }}",
+          "labels": "={{ [($json.module || 'unknown').replace(/ /g, '-'), $json.bug_type, 'auto-triaged', 'priority-' + $json.priority_score] }}"
+        }
+      },
+      "credentials": {
+        "jiraSoftwareCloudApi": { "id": "jira-cred", "name": "Jira account" }
+      }
+    },
+
+    {
+      "id": "node-009",
+      "name": "Assign Developer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2440, 380],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// Recover full triage data (lost when Jira nodes replaced $json with their API response)\nconst triageData = $('Score and Merge Results').first().json;\nconst teamMembers = triageData.team_members || [];\nconst jiraResponse = $input.first().json;\n\n// Jira create-issue response has a top-level 'key' e.g. KAN-1; duplicate path skips Jira creation\nconst jiraKey = jiraResponse.key || 'UNKNOWN';\n\n// Use LLM's recommendation; fall back to first developer / first PM if name not found\nconst dev = teamMembers.find(m => m.name === triageData.assigned_developer)\n         || teamMembers.find(m => m.role === 'developer')\n         || {};\nconst pm  = teamMembers.find(m => m.name === triageData.assigned_pm)\n         || teamMembers.find(m => m.role === 'project_manager')\n         || {};\n\nreturn [{ json: {\n  ...triageData,\n  assigned_jira_id:    dev.jira_id  || '',\n  assigned_slack_user: dev.slack_id || '',\n  assigned_pm_jira_id: pm.jira_id   || '',\n  assigned_pm_slack:   pm.slack_id  || '',\n  jira_issue_key:      jiraKey\n} }];\n"
+      }
+    },
+
+    {
+      "id": "node-010",
+      "name": "Assign Jira Issue",
+      "type": "n8n-nodes-base.jira",
+      "typeVersion": 1,
+      "position": [2660, 380],
+      "parameters": {
+        "resource": "issue",
+        "operation": "update",
+        "issueKey": "={{ $json.jira_issue_key }}",
+        "updateFields": {
+          "assignee": "={{ $json.assigned_jira_id }}"
+        }
+      },
+      "credentials": {
+        "jiraSoftwareCloudApi": { "id": "jira-cred", "name": "Jira account" }
+      }
+    },
+
+    {
+      "id": "node-011",
+      "name": "Slack Engineering Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [2880, 380],
+      "parameters": {
+        "resource": "message",
+        "operation": "post",
+        "channel": "#engineering",
+        "text": "={{ '[' + $('Assign Developer').first().json.severity.toUpperCase() + '] ' + ($('Assign Developer').first().json.slack_message || $('Assign Developer').first().json.issue_title) + ' | Module: ' + $('Assign Developer').first().json.module + ' | Priority: ' + $('Assign Developer').first().json.priority_score + '/10 | Dev: ' + ($('Assign Developer').first().json.assigned_developer || 'TBD') + ' | PM: ' + ($('Assign Developer').first().json.assigned_pm || 'TBD') }}",
+        "blocksUi": "={{ JSON.stringify([\n  { \"type\": \"header\", \"text\": { \"type\": \"plain_text\", \"text\": \"[\" + $('Assign Developer').first().json.severity.toUpperCase() + \"] \" + $('Assign Developer').first().json.slack_message } },\n  {\n    \"type\": \"section\",\n    \"fields\": [\n      { \"type\": \"mrkdwn\", \"text\": \"*Issue:*\\n<\" + $('Assign Developer').first().json.issue_url + \"|#\" + $('Assign Developer').first().json.issue_number + \">\" },\n      { \"type\": \"mrkdwn\", \"text\": \"*Module:*\\n\" + $('Assign Developer').first().json.module },\n      { \"type\": \"mrkdwn\", \"text\": \"*Priority:*\\n\" + $('Assign Developer').first().json.priority_score + \"/10\" },\n      { \"type\": \"mrkdwn\", \"text\": \"*Jira:*\\n<\" + $env.JIRA_BASE_URL + \"/browse/\" + $('Assign Developer').first().json.jira_issue_key + \"|\" + $('Assign Developer').first().json.jira_issue_key + \">\" },\n      { \"type\": \"mrkdwn\", \"text\": \"*Developer:*\\n<@\" + $('Assign Developer').first().json.assigned_slack_user + \"> (\" + $('Assign Developer').first().json.assigned_developer + \")\" },\n      { \"type\": \"mrkdwn\", \"text\": \"*PM:*\\n<@\" + $('Assign Developer').first().json.assigned_pm_slack + \"> (\" + $('Assign Developer').first().json.assigned_pm + \")\" }\n    ]\n  },\n  { \"type\": \"section\", \"text\": { \"type\": \"mrkdwn\", \"text\": \"*Analysis:* \" + $('Assign Developer').first().json.severity_reason } },\n  { \"type\": \"divider\" }\n]) }}",
+        "otherOptions": { "botToken": "={{ $env.SLACK_BOT_TOKEN }}" }
+      }
+    },
+
+    {
+      "id": "node-012",
+      "name": "GitHub Triage Comment",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [3100, 380],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.github.com/repos/' + $('Assign Developer').first().json.repo_full_name + '/issues/' + $('Assign Developer').first().json.issue_number + '/comments' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization",        "value": "={{ 'Bearer ' + $env.GITHUB_TOKEN }}" },
+            { "name": "Accept",               "value": "application/vnd.github+json" },
+            { "name": "X-GitHub-Api-Version", "value": "2022-11-28" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ \"body\": \"## AI Triage Summary\\n\\n| Field | Value |\\n|-------|-------|\\n| **Severity** | `\" + $('Assign Developer').first().json.severity.toUpperCase() + \"` |\\n| **Module** | \" + $('Assign Developer').first().json.module + \" |\\n| **Priority Score** | \" + $('Assign Developer').first().json.priority_score + \"/10 |\\n| **Bug Type** | \" + $('Assign Developer').first().json.bug_type + \" |\\n| **Affected Users** | \" + $('Assign Developer').first().json.affected_users + \" |\\n| **Reproducible** | \" + ($('Assign Developer').first().json.reproducible ? \"Yes\" : \"No\") + \" |\\n| **Jira** | [\" + $('Assign Developer').first().json.jira_issue_key + \"](\" + $env.JIRA_BASE_URL + \"/browse/\" + $('Assign Developer').first().json.jira_issue_key + \") |\\n\\n> \" + $('Assign Developer').first().json.severity_reason }) }}"
+      }
+    }
+
+  ],
+
+  "connections": {
+    "GitHub Issue Webhook": {
+      "main": [[{ "node": "Extract Issue Fields", "type": "main", "index": 0 }]]
+    },
+    "Extract Issue Fields": {
+      "main": [[{ "node": "Team Members", "type": "main", "index": 0 }]]
+    },
+    "Team Members": {
+      "main": [[
+        { "node": "Bug Analysis LLM Chain", "type": "main", "index": 0 },
+        { "node": "Merge LLM + Issue Data",  "type": "main", "index": 1 }
+      ]]
+    },
+    "Bug Analysis LLM Chain": {
+      "main": [[{ "node": "Merge LLM + Issue Data", "type": "main", "index": 0 }]]
+    },
+    "Anthropic Chat Model": {
+      "ai_languageModel": [[{ "node": "Bug Analysis LLM Chain", "type": "ai_languageModel", "index": 0 }]]
+    },
+    "Merge LLM + Issue Data": {
+      "main": [[{ "node": "Parse AI Response", "type": "main", "index": 0 }]]
+    },
+    "Parse AI Response": {
+      "main": [[{ "node": "Check Jira Ticket Exists", "type": "main", "index": 0 }]]
+    },
+    "Anthropic Model (Dup Check)": {
+      "ai_languageModel": [[{ "node": "Check Jira Ticket Exists", "type": "ai_languageModel", "index": 0 }]]
+    },
+    "Search Jira": {
+      "ai_tool": [[{ "node": "Check Jira Ticket Exists", "type": "ai_tool", "index": 0 }]]
+    },
+    "Check Jira Ticket Exists": {
+      "main": [[{ "node": "Parse Dup Check Result", "type": "main", "index": 0 }]]
+    },
+    "Parse Dup Check Result": {
+      "main": [[{ "node": "Skip If Ticket Exists", "type": "main", "index": 0 }]]
+    },
+    "Skip If Ticket Exists": {
+      "main": [
+        [{ "node": "Comment on Existing Jira Ticket", "type": "main", "index": 0 }],
+        [{ "node": "Score and Merge Results", "type": "main", "index": 0 }]
+      ]
+    },
+    "Score and Merge Results": {
+      "main": [[{ "node": "Create Jira Issue", "type": "main", "index": 0 }]]
+    },
+    "Create Jira Issue": {
+      "main": [[{ "node": "Assign Developer", "type": "main", "index": 0 }]]
+    },
+    "Assign Developer": {
+      "main": [[{ "node": "Assign Jira Issue", "type": "main", "index": 0 }]]
+    },
+    "Assign Jira Issue": {
+      "main": [[{ "node": "Slack Engineering Alert", "type": "main", "index": 0 }]]
+    },
+    "Slack Engineering Alert": {
+      "main": [[{ "node": "GitHub Triage Comment", "type": "main", "index": 0 }]]
+    }
+  },
+
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  }
+}
